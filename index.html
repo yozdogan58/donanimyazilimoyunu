@@ -1,0 +1,1169 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Donanım mı, Yazılım mı? - Kamera Oyunu</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Yapay Zeka El & Parmak Takibi (MediaPipe Hands) -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <!-- Çocuk dostu modern yazı tipi (Fredoka & Nunito) -->
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Nunito', sans-serif;
+            background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #312e81 100%);
+            min-height: 100vh;
+            overflow-x: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        h1, h2, h3, .font-display {
+            font-family: 'Fredoka', sans-serif;
+        }
+
+        /* Kamera ayna efekti */
+        .mirror-video {
+            transform: scaleX(-1);
+        }
+
+        /* Zıplayan animasyonlar */
+        @keyframes float {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-8px); }
+        }
+        .animate-float {
+            animation: float 2.6s ease-in-out infinite;
+        }
+
+        @keyframes popIn {
+            0% { transform: scale(0.7); opacity: 0; }
+            70% { transform: scale(1.06); opacity: 1; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-pop {
+            animation: popIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+        }
+
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            20% { transform: translateX(-10px); }
+            40% { transform: translateX(10px); }
+            60% { transform: translateX(-8px); }
+            80% { transform: translateX(8px); }
+        }
+        .animate-shake {
+            animation: shake 0.45s ease-in-out;
+        }
+
+        /* Oyun butonları için 3D kabartma efekti */
+        .btn-3d {
+            transition: transform 0.12s ease, box-shadow 0.12s ease;
+        }
+        .btn-3d:active {
+            transform: translateY(4px);
+        }
+
+        /* Hareket bölgeleri için parıltı */
+        .zone-active-hw {
+            box-shadow: 0 0 35px rgba(56, 189, 248, 0.85), inset 0 0 30px rgba(56, 189, 248, 0.45);
+            border-color: #38bdf8 !important;
+            background-color: rgba(14, 165, 233, 0.35) !important;
+        }
+        .zone-active-sw {
+            box-shadow: 0 0 35px rgba(192, 132, 252, 0.85), inset 0 0 30px rgba(192, 132, 252, 0.45);
+            border-color: #c084fc !important;
+            background-color: rgba(168, 85, 247, 0.35) !important;
+        }
+
+        /* Konfeti canvas */
+        #confettiCanvas {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 60;
+        }
+    </style>
+</head>
+<body class="text-white flex flex-col items-center justify-between p-2 sm:p-4">
+
+    <!-- Konfeti Efekti İçin Canvas -->
+    <canvas id="confettiCanvas"></canvas>
+
+    <!-- Üst Bilgi Çubuğu (Header) -->
+    <header class="w-full max-w-6xl flex flex-wrap items-center justify-between gap-2 bg-white/10 backdrop-blur-md border border-white/15 rounded-2xl px-4 py-2.5 shadow-xl mb-3">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-gradient-to-br from-sky-400 to-purple-500 flex items-center justify-center text-2xl shadow-lg">
+                💻
+            </div>
+            <div>
+                <h1 class="text-lg sm:text-2xl font-bold tracking-wide bg-gradient-to-r from-sky-300 via-white to-purple-300 bg-clip-text text-transparent">
+                    Donanım mı, Yazılım mı?
+                </h1>
+                <p class="text-xs text-slate-300 hidden sm:block">Kamera Hareket Algılamalı Bilgisayar Dersi Oyunu</p>
+            </div>
+        </div>
+
+        <!-- Skor ve Durum Göstergeleri -->
+        <div class="flex items-center gap-2 sm:gap-3">
+            <div id="hudStats" class="hidden items-center gap-2 sm:gap-3">
+                <div class="bg-slate-900/70 border border-amber-400/40 rounded-xl px-3 py-1.5 flex items-center gap-1.5">
+                    <span class="text-lg">⭐</span>
+                    <span id="scoreDisplay" class="font-display text-lg sm:text-xl text-amber-300">0</span>
+                </div>
+                <div class="bg-slate-900/70 border border-emerald-400/40 rounded-xl px-3 py-1.5 flex items-center gap-1.5">
+                    <span class="text-lg">🔥</span>
+                    <span id="comboDisplay" class="font-display text-lg sm:text-xl text-emerald-300">0</span>
+                </div>
+                <div class="bg-slate-900/70 border border-sky-400/40 rounded-xl px-3 py-1.5 text-sm sm:text-base font-bold text-sky-200">
+                    <span id="questionCounter">1 / 12</span>
+                </div>
+            </div>
+
+            <!-- Konu Özeti Butonu -->
+            <button id="openGuideBtn" class="btn-3d bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-3 py-2 rounded-xl text-xs sm:text-sm shadow-[0_4px_0_#b45309] flex items-center gap-1.5" title="Konu Özeti">
+                <span>📖</span>
+                <span class="hidden md:inline">Konu Özeti</span>
+            </button>
+
+            <!-- Ses Aç/Kapa -->
+            <button id="soundToggleBtn" class="btn-3d bg-slate-700 hover:bg-slate-600 text-white font-bold px-3 py-2 rounded-xl text-sm shadow-[0_4px_0_#334155]" title="Sesi Aç/Kapat">
+                🔊
+            </button>
+        </div>
+    </header>
+
+    <!-- ANA OYUN SAHNESİ -->
+    <main class="w-full max-w-6xl flex-1 flex flex-col items-center justify-center relative">
+
+        <!-- Oyun Alanı Çerçevesi (16:9 Oranlı, Responsive) -->
+        <div id="gameStage" class="relative w-full aspect-[4/3] sm:aspect-[16/9] max-h-[72vh] bg-slate-950 rounded-3xl overflow-hidden border-4 border-white/20 shadow-2xl flex items-center justify-center">
+
+            <!-- Kamera Video Akışı (Ayna Efektli) -->
+            <video id="webcamVideo" class="mirror-video absolute inset-0 w-full h-full object-cover hidden" autoplay playsinline muted></video>
+
+            <!-- Kamera Kapalıysa / Yedek Modda Gösterilen Arka Plan -->
+            <div id="fallbackBg" class="absolute inset-0 bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 flex flex-col items-center justify-center">
+                <div class="absolute inset-0 opacity-20" style="background-image: radial-gradient(#818cf8 1.5px, transparent 1.5px); background-size: 28px 28px;"></div>
+            </div>
+
+            <!-- Yapay Zeka El İskeleti ve Sihirli İmleç Katmanı -->
+            <canvas id="handOverlay" class="absolute inset-0 w-full h-full object-cover pointer-events-none z-25"></canvas>
+
+            <!-- ========================================== -->
+            <!-- 1. BAŞLANGIÇ EKRANI (MENU OVERLAY)         -->
+            <!-- ========================================== -->
+            <div id="startScreen" class="absolute inset-0 z-30 bg-slate-950/80 backdrop-blur-md flex flex-col items-center justify-center p-4 sm:p-8 text-center overflow-y-auto">
+                <div class="text-5xl sm:text-6xl mb-2 animate-float">🖥️✋✨</div>
+                <h2 class="text-2xl sm:text-4xl font-display font-bold text-white mb-2">
+                    Parmağınla Göster, Bilgisayarı Tanı!
+                </h2>
+                <p class="text-slate-200 text-sm sm:text-base max-w-xl mb-4 leading-relaxed">
+                    Yapay zeka elini takip eder! İster <strong class="text-sky-300">işaret parmağını kutuya götür</strong>, ister <strong class="text-purple-300">1 veya 2 parmak göstererek</strong> cevap ver!
+                </p>
+
+                <!-- Kamera Etkileşim Modu Seçimi -->
+                <div class="flex flex-wrap items-center justify-center gap-2 mb-3">
+                    <span class="text-xs sm:text-sm text-slate-300 font-bold mr-1">Kamera Modu:</span>
+                    <button data-mode="pointer" class="mode-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-emerald-600 border-2 border-emerald-300 text-white shadow-lg">👆 Parmağınla Dokun</button>
+                    <button data-mode="fingers" class="mode-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-slate-800 border border-slate-600 text-slate-200 hover:bg-slate-700">✌️ 1 veya 2 Parmak Göster</button>
+                </div>
+
+                <!-- Soru Sayısı Seçimi -->
+                <div class="flex flex-wrap items-center justify-center gap-2 mb-5">
+                    <span class="text-xs sm:text-sm text-slate-300 font-bold mr-1">Soru Sayısı:</span>
+                    <button data-count="8" class="count-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-slate-800 border border-slate-600 text-slate-200 hover:bg-slate-700">8 Soru</button>
+                    <button data-count="12" class="count-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-indigo-600 border-2 border-indigo-300 text-white shadow-lg">12 Soru</button>
+                    <button data-count="20" class="count-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-slate-800 border border-slate-600 text-slate-200 hover:bg-slate-700">20 Soru</button>
+                </div>
+
+                <!-- Başlat Butonları -->
+                <div class="flex flex-col sm:flex-row gap-3 w-full max-w-md justify-center">
+                    <button id="startCameraBtn" class="btn-3d flex-1 bg-gradient-to-r from-emerald-400 to-teal-500 hover:from-emerald-300 hover:to-teal-400 text-slate-950 font-display font-bold text-base sm:text-lg py-3.5 px-6 rounded-2xl shadow-[0_5px_0_#0f766e] flex items-center justify-center gap-2">
+                        <span>📷</span>
+                        <span>Kamera ile Başla</span>
+                    </button>
+                    <button id="startNoCamBtn" class="btn-3d bg-gradient-to-r from-sky-500 to-indigo-500 hover:from-sky-400 hover:to-indigo-400 text-white font-display font-bold text-sm sm:text-base py-3.5 px-5 rounded-2xl shadow-[0_5px_0_#3730a3] flex items-center justify-center gap-2">
+                        <span>🖱️</span>
+                        <span>Kamerasız Oyna</span>
+                    </button>
+                </div>
+
+                <p id="cameraStatusMsg" class="mt-4 text-xs sm:text-sm text-amber-300 font-semibold min-h-[20px]"></p>
+            </div>
+
+            <!-- ========================================== -->
+            <!-- 2. AKTİF OYUN ARAYÜZÜ (PLAYING OVERLAY)    -->
+            <!-- ========================================== -->
+            <div id="playOverlay" class="hidden absolute inset-0 z-20 flex flex-col justify-between p-2 sm:p-4 pointer-events-none">
+
+                <!-- Üst Kısım: Soru Kartı -->
+                <div class="w-full flex justify-center pt-1">
+                    <div id="questionCard" class="animate-pop bg-slate-900/90 backdrop-blur-md border-2 border-white/30 rounded-3xl px-5 py-2.5 sm:px-8 sm:py-3.5 shadow-2xl flex items-center gap-3 sm:gap-5 max-w-xl">
+                        <div id="itemIcon" class="text-4xl sm:text-6xl drop-shadow-md">⌨️</div>
+                        <div class="text-left">
+                            <div class="text-[11px] sm:text-xs uppercase tracking-wider text-amber-300 font-bold">Bu nedir?</div>
+                            <div id="itemName" class="text-xl sm:text-3xl font-display font-bold text-white leading-tight">Klavye</div>
+                            <div id="itemHint" class="text-xs sm:text-sm text-slate-300">Yazı yazmak için tuşlarına basarız</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Orta Kısım: SOL (DONANIM) ve SAĞ (YAZILIM) Hareket Bölgeleri -->
+                <div class="flex-1 flex items-center justify-between gap-2 sm:gap-6 my-2 sm:my-4">
+
+                    <!-- SOL BÖLGE: DONANIM -->
+                    <div id="zoneHardware" class="pointer-events-auto cursor-pointer w-[38%] sm:w-[30%] h-[78%] sm:h-[82%] rounded-3xl border-4 border-dashed border-sky-400/80 bg-sky-900/30 backdrop-blur-[2px] flex flex-col items-center justify-between p-3 sm:p-4 transition-all duration-150 hover:bg-sky-800/40">
+                        <div class="text-center">
+                            <div class="text-3xl sm:text-5xl mb-1">🔧</div>
+                            <div class="font-display font-bold text-lg sm:text-2xl text-sky-300 drop-shadow">DONANIM</div>
+                            <div class="text-[10px] sm:text-xs text-sky-100/90 font-semibold hidden sm:block">El ile dokunulabilir</div>
+                        </div>
+
+                        <!-- Hareket Dolum Çubuğu -->
+                        <div class="w-full">
+                            <div class="text-[10px] sm:text-xs text-center text-sky-200 font-bold mb-1" id="hwPrompt">👆 Parmağını Buraya Tut!</div>
+                            <div class="w-full h-4 sm:h-5 bg-slate-950/80 rounded-full overflow-hidden border border-sky-400/50 p-0.5">
+                                <div id="hwProgressBar" class="h-full w-0 bg-gradient-to-r from-sky-400 to-cyan-300 rounded-full transition-all duration-75"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ORTA GERİ BİLDİRİM ALANI (Doğru / Yanlış Mesajı) -->
+                    <div id="feedbackBanner" class="hidden animate-pop max-w-[44%] sm:max-w-[36%] bg-slate-950/95 border-4 rounded-3xl p-3 sm:p-5 text-center shadow-2xl z-30">
+                        <div id="feedbackEmoji" class="text-4xl sm:text-6xl mb-1">🎉</div>
+                        <div id="feedbackTitle" class="font-display font-bold text-lg sm:text-2xl mb-1">HARİKA!</div>
+                        <p id="feedbackDesc" class="text-xs sm:text-sm text-slate-200 leading-snug"></p>
+                    </div>
+
+                    <!-- SAĞ BÖLGE: YAZILIM -->
+                    <div id="zoneSoftware" class="pointer-events-auto cursor-pointer w-[38%] sm:w-[30%] h-[78%] sm:h-[82%] rounded-3xl border-4 border-dashed border-purple-400/80 bg-purple-900/30 backdrop-blur-[2px] flex flex-col items-center justify-between p-3 sm:p-4 transition-all duration-150 hover:bg-purple-800/40">
+                        <div class="text-center">
+                            <div class="text-3xl sm:text-5xl mb-1">💿</div>
+                            <div class="font-display font-bold text-lg sm:text-2xl text-purple-300 drop-shadow">YAZILIM</div>
+                            <div class="text-[10px] sm:text-xs text-purple-100/90 font-semibold hidden sm:block">Program ve Uygulama</div>
+                        </div>
+
+                        <!-- Hareket Dolum Çubuğu -->
+                        <div class="w-full">
+                            <div class="text-[10px] sm:text-xs text-center text-purple-200 font-bold mb-1" id="swPrompt">👆 Parmağını Buraya Tut!</div>
+                            <div class="w-full h-4 sm:h-5 bg-slate-950/80 rounded-full overflow-hidden border border-purple-400/50 p-0.5">
+                                <div id="swProgressBar" class="h-full w-0 bg-gradient-to-r from-purple-400 to-fuchsia-400 rounded-full transition-all duration-75"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+
+                <!-- Alt İpucu -->
+                <div class="w-full text-center pb-0.5">
+                    <span id="bottomTip" class="inline-block bg-slate-950/75 text-slate-300 text-[11px] sm:text-xs px-3 py-1 rounded-full border border-white/10">
+                        İpucu: İşaret parmağını kutuya tut, tıkla veya ⬅️ / ➡️ ok tuşlarını kullan!
+                    </span>
+                </div>
+            </div>
+
+            <!-- ========================================== -->
+            <!-- 3. OYUN SONU EKRANI (RESULT OVERLAY)       -->
+            <!-- ========================================== -->
+            <div id="endScreen" class="hidden absolute inset-0 z-30 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center p-4 sm:p-6 text-center overflow-y-auto">
+                <div id="endStars" class="text-4xl sm:text-6xl mb-2">⭐⭐⭐</div>
+                <h2 id="endTitle" class="text-2xl sm:text-4xl font-display font-bold text-amber-300 mb-1">Tebrikler Şampiyon!</h2>
+                <p id="endSubtitle" class="text-slate-300 text-sm sm:text-base mb-4">Donanım ve yazılım ustası oldun!</p>
+
+                <!-- Özet İstatistikler -->
+                <div class="grid grid-cols-3 gap-2 sm:gap-4 w-full max-w-md mb-4">
+                    <div class="bg-white/10 rounded-2xl p-2.5 sm:p-3 border border-white/15">
+                        <div class="text-xs text-slate-300">Toplam Puan</div>
+                        <div id="finalScore" class="font-display text-2xl sm:text-3xl text-amber-300">0</div>
+                    </div>
+                    <div class="bg-white/10 rounded-2xl p-2.5 sm:p-3 border border-white/15">
+                        <div class="text-xs text-slate-300">Doğru</div>
+                        <div id="finalCorrect" class="font-display text-2xl sm:text-3xl text-emerald-400">0</div>
+                    </div>
+                    <div class="bg-white/10 rounded-2xl p-2.5 sm:p-3 border border-white/15">
+                        <div class="text-xs text-slate-300">En İyi Seri</div>
+                        <div id="finalCombo" class="font-display text-2xl sm:text-3xl text-sky-300">0</div>
+                    </div>
+                </div>
+
+                <!-- Hata Yapılan Kavramlar (Öğretici Tekrar) -->
+                <div id="mistakesContainer" class="hidden w-full max-w-lg bg-rose-950/50 border border-rose-400/40 rounded-2xl p-3 mb-4 text-left max-h-32 overflow-y-auto">
+                    <div class="text-xs font-bold text-rose-300 mb-1.5">📌 Tekrar Hatırlayalım:</div>
+                    <ul id="mistakesList" class="text-xs sm:text-sm text-slate-200 space-y-1"></ul>
+                </div>
+
+                <div class="flex gap-3">
+                    <button id="playAgainBtn" class="btn-3d bg-gradient-to-r from-emerald-400 to-teal-500 hover:from-emerald-300 hover:to-teal-400 text-slate-950 font-display font-bold text-base sm:text-lg py-3 px-7 rounded-2xl shadow-[0_5px_0_#0f766e]">
+                        🔄 Tekrar Oyna
+                    </button>
+                    <button id="backToMenuBtn" class="btn-3d bg-slate-700 hover:bg-slate-600 text-white font-display font-bold text-base py-3 px-5 rounded-2xl shadow-[0_5px_0_#334155]">
+                        🏠 Ana Menü
+                    </button>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- ========================================== -->
+        <!-- ALT KONTROL PANELİ (Oyun Dışında, Temiz)   -->
+        <!-- ========================================== -->
+        <div class="w-full max-w-6xl mt-3 bg-white/10 backdrop-blur-md border border-white/15 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3">
+
+            <!-- Canlı Mod Değiştirici (Öğretmen Ayarı) -->
+            <div class="flex items-center gap-2 flex-wrap">
+                <span class="text-xs sm:text-sm font-bold text-sky-200 whitespace-nowrap">🎮 Etkileşim Modu:</span>
+                <button id="switchModeBtn" class="btn-3d bg-emerald-600/90 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold px-3 py-2 rounded-xl shadow-[0_3px_0_#065f46]">
+                    👆 Parmağınla Dokun
+                </button>
+            </div>
+
+            <!-- Hızlı Kontrol Butonları -->
+            <div class="flex items-center gap-2">
+                <button id="toggleSkeletonBtn" class="btn-3d bg-indigo-600/80 hover:bg-indigo-500 text-white text-xs sm:text-sm font-bold px-3 py-2 rounded-xl shadow-[0_3px_0_#312e81]">
+                    ✋ El Çizgilerini Göster: AÇIK
+                </button>
+                <button id="restartQuickBtn" class="hidden btn-3d bg-rose-600/85 hover:bg-rose-500 text-white text-xs sm:text-sm font-bold px-3 py-2 rounded-xl shadow-[0_3px_0_#9f1239]">
+                    ⏹️ Bitir
+                </button>
+            </div>
+        </div>
+    </main>
+
+    <!-- ========================================== -->
+    <!-- KONU ÖZETİ PENCERESİ (MODAL)               -->
+    <!-- ========================================== -->
+    <div id="guideModal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="animate-pop bg-slate-900 border-2 border-indigo-400/50 rounded-3xl max-w-2xl w-full p-5 sm:p-7 shadow-2xl max-h-[88vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-2xl font-display font-bold text-amber-300">📖 Donanım ve Yazılım Nedir?</h3>
+                <button id="closeGuideBtn" class="w-9 h-9 rounded-full bg-slate-800 hover:bg-slate-700 text-white font-bold text-lg flex items-center justify-center">✕</button>
+            </div>
+
+            <div class="grid sm:grid-cols-2 gap-4 mb-5">
+                <!-- Donanım Kartı -->
+                <div class="bg-sky-950/60 border-2 border-sky-400/40 rounded-2xl p-4">
+                    <div class="text-3xl mb-1">🔧 💻</div>
+                    <h4 class="font-display text-xl font-bold text-sky-300 mb-2">DONANIM (Hardware)</h4>
+                    <p class="text-sm text-slate-200 mb-3">
+                        Bilgisayarın <strong>gözle görebildiğimiz ve elimizle dokunabildiğimiz</strong> fiziksel parçalarıdır.
+                    </p>
+                    <div class="text-xs text-sky-200 bg-sky-900/50 rounded-xl p-2.5 space-y-1">
+                        <div>⌨️ Klavye, 🖱️ Fare (Mouse)</div>
+                        <div>🖥️ Monitör (Ekran), 🖨️ Yazıcı</div>
+                        <div>🎧 Kulaklık, 🔊 Hoparlör, 🧠 İşlemci</div>
+                    </div>
+                </div>
+
+                <!-- Yazılım Kartı -->
+                <div class="bg-purple-950/60 border-2 border-purple-400/40 rounded-2xl p-4">
+                    <div class="text-3xl mb-1">💿 📱</div>
+                    <h4 class="font-display text-xl font-bold text-purple-300 mb-2">YAZILIM (Software)</h4>
+                    <p class="text-sm text-slate-200 mb-3">
+                        Bilgisayarın çalışmasını sağlayan <strong>programlar, uygulamalar ve oyunlardır</strong>. Elimizle dokunamayız!
+                    </p>
+                    <div class="text-xs text-purple-200 bg-purple-900/50 rounded-xl p-2.5 space-y-1">
+                        <div>🪟 Windows, 🍎 macOS, 🤖 Android</div>
+                        <div>🌐 İnternet Tarayıcısı, 🎨 Paint</div>
+                        <div>🎮 Bilgisayar Oyunları, 🎵 Müzik Çalar</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-amber-500/15 border border-amber-400/40 rounded-2xl p-3.5 text-sm text-amber-100 mb-5">
+                💡 <strong>Harika Benzetme:</strong> Bilgisayarı bir insan gibi düşün! <strong>Bedenimiz</strong> (ellerimiz, gözlerimiz) <em>Donanım</em> gibidir; <strong>düşüncelerimiz ve bildiğimiz oyunlar</strong> ise <em>Yazılım</em> gibidir. İkisi birlikte çalışır!
+            </div>
+
+            <button id="closeGuideBtn2" class="w-full btn-3d bg-indigo-500 hover:bg-indigo-400 text-white font-display font-bold py-3 rounded-2xl shadow-[0_4px_0_#3730a3]">
+                Anladım, Oyuna Hazırım! 🚀
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * =========================================================================
+         * DONANIM MI, YAZILIM MI? - KAMERA HAREKET ALGILAMALI EĞİTİCİ OYUN
+         * =========================================================================
+         * Özellikler:
+         * - Gerçek zamanlı WebRTC Kamera akışı ve Canvas Frame Differencing (Piksel Farkı)
+         * - Sol (Donanım) ve Sağ (Yazılım) bölgelerinde el sallama algılama
+         * - Web Audio API ile sıfır bağımlılıklı, neşeli ses efektleri
+         * - Kamera yoksa veya akıllı tahtada kullanılacaksa tıklama & klavye desteği
+         */
+
+        // -------------------------------------------------------------------------
+        // 1. EĞİTİCİ SORU HAVUZU (Çocuklar İçin Özenle Hazırlanmış 24 Kavram)
+        // -------------------------------------------------------------------------
+        const ITEMS_BANK = [
+            // DONANIM (hardware)
+            { name: "Klavye", type: "hardware", icon: "⌨️", hint: "Yazı yazmak için tuşlarına basarız", explain: "Klavye bir DONANIMDIR, çünkü elimizle tuşlarına dokunabiliriz." },
+            { name: "Fare (Mouse)", type: "hardware", icon: "🖱️", hint: "Ekrandaki oku hareket ettiririz", explain: "Fare bir DONANIMDIR, elimizle tutup hareket ettirebiliriz." },
+            { name: "Monitör (Ekran)", type: "hardware", icon: "🖥️", hint: "Görüntüleri izlediğimiz ekran", explain: "Monitör bir DONANIMDIR, masanın üstünde duran fiziksel bir parçadır." },
+            { name: "Yazıcı (Printer)", type: "hardware", icon: "🖨️", hint: "Bilgisayardaki resimleri kağıda basar", explain: "Yazıcı bir DONANIMDIR, kağıdı koyduğumuz gerçek bir cihazdır." },
+            { name: "Kulaklık", type: "hardware", icon: "🎧", hint: "Sesleri kulağımızla duymamızı sağlar", explain: "Kulaklık bir DONANIMDIR, başımıza takabileceğimiz bir parçadır." },
+            { name: "Hoparlör", type: "hardware", icon: "🔊", hint: "Müzik ve sesleri dışarıya verir", explain: "Hoparlör bir DONANIMDIR, gözle görülüp dokunulabilen bir ses cihazıdır." },
+            { name: "Mikrofon", type: "hardware", icon: "🎤", hint: "Sesimizi bilgisayara aktarır", explain: "Mikrofon bir DONANIMDIR, konuşurken kullandığımız fiziksel araçtır." },
+            { name: "Web Kamerası", type: "hardware", icon: "📷", hint: "Şu an seni gören küçük kamera", explain: "Kamera bir DONANIMDIR, görüntümüzü yakalayan fiziksel bir parçadır." },
+            { name: "USB Bellek", type: "hardware", icon: "💾", hint: "Dosyalarımızı cebimizde taşırız", explain: "USB Bellek bir DONANIMDIR, elimizle tutup bilgisayara takabiliriz." },
+            { name: "İşlemci (CPU)", type: "hardware", icon: "🧠", hint: "Kasanın içindeki bilgisayarın beyni", explain: "İşlemci bir DONANIMDIR, kasanın içinde bulunan elektronik bir çiptir." },
+            { name: "Oyun Kolu", type: "hardware", icon: "🕹️", hint: "Oyun karakterlerini yönettiğimiz kol", explain: "Oyun kolu bir DONANIMDIR, elimizle tutup düğmelerine basarız." },
+            { name: "Bilgisayar Kasası", type: "hardware", icon: "🗄️", hint: "İçindeki önemli parçaları koruyan kutu", explain: "Bilgisayar kasası bir DONANIMDIR, parçaları bir arada tutan dış gövdedir." },
+
+            // YAZILIM (software)
+            { name: "İnternet Tarayıcısı", type: "software", icon: "🌐", hint: "Web sitelerine girmemizi sağlar (Chrome gibi)", explain: "İnternet tarayıcısı bir YAZILIMDIR, ekranda çalışan bir programdır." },
+            { name: "Paint (Çizim Programı)", type: "software", icon: "🎨", hint: "Bilgisayarda dijital resim yaparız", explain: "Paint bir YAZILIMDIR, resim çizmemizi sağlayan bir uygulamadır." },
+            { name: "Bilgisayar Oyunu", type: "software", icon: "🎮", hint: "Minecraft veya Scratch gibi oyunlar", explain: "Bilgisayar oyunları birer YAZILIMDIR, kodlarla yazılmış programlardır." },
+            { name: "İşletim Sistemi", type: "software", icon: "🪟", hint: "Windows, Android veya iOS gibi yönetici", explain: "İşletim sistemi en önemli YAZILIMDIR, bilgisayardaki her şeyi yönetir." },
+            { name: "Hesap Makinesi Uygulaması", type: "software", icon: "🧮", hint: "Ekranda toplama çıkarma yapan program", explain: "Bilgisayardaki hesap makinesi uygulaması bir YAZILIMDIR." },
+            { name: "Müzik Uygulaması", type: "software", icon: "🎵", hint: "Şarkı listesi açıp dinlediğimiz uygulama", explain: "Müzik uygulaması bir YAZILIMDIR, sesleri çalan bir programdır." },
+            { name: "Antivirüs Programı", type: "software", icon: "🛡️", hint: "Bilgisayarı zararlı yazılımlardan korur", explain: "Antivirüs bir YAZILIMDIR, arka planda çalışan koruyucu programdır." },
+            { name: "Kelime İşlemci (Word)", type: "software", icon: "📝", hint: "Ödev ve hikaye yazdığımız program", explain: "Word gibi yazı programları birer YAZILIMDIR, dokunulmazlar." },
+            { name: "Video İzleme Uygulaması", type: "software", icon: "🎬", hint: "Çizgi film ve ders videoları izleriz", explain: "Video uygulaması bir YAZILIMDIR, ekranda videoları oynatır." },
+            { name: "Kodlama Uygulaması", type: "software", icon: "🧩", hint: "Scratch gibi bloklarla kod yazarız", explain: "Kodlama uygulamaları birer YAZILIMDIR, yeni oyunlar yapmamızı sağlar." },
+            { name: "Harita Uygulaması", type: "software", icon: "🗺️", hint: "Yol tarifi ve şehirleri gösterir", explain: "Harita uygulaması bir YAZILIMDIR, dijital harita programıdır." },
+            { name: "E-Posta Uygulaması", type: "software", icon: "📧", hint: "İnternetten dijital mektup göndeririz", explain: "E-posta uygulaması bir YAZILIMDIR, mesajlaşma programıdır." }
+        ];
+
+        // -------------------------------------------------------------------------
+        // 2. DURUM DEĞİŞKENLERİ (GAME STATE)
+        // -------------------------------------------------------------------------
+        const state = {
+            isPlaying: false,
+            isLocked: false,         // Geri bildirim gösterilirken yeni cevap alınmasını engeller
+            cameraActive: false,
+            soundEnabled: true,
+            showSkeleton: true,
+            interactionMode: 'pointer', // 'pointer' (Parmağınla Dokun) veya 'fingers' (1/2 Parmak Göster)
+            totalQuestions: 12,
+            currentIndex: 0,
+            score: 0,
+            correctCount: 0,
+            combo: 0,
+            maxCombo: 0,
+            deck: [],
+            mistakes: [],
+            // Seçim dolum değerleri (0 - 100)
+            hwCharge: 0,
+            swCharge: 0,
+            animFrameId: null,
+            handsModel: null,
+            isProcessingFrame: false
+        };
+
+        // -------------------------------------------------------------------------
+        // 3. DOM ELEMENTLERİ
+        // -------------------------------------------------------------------------
+        const video = document.getElementById('webcamVideo');
+        const fallbackBg = document.getElementById('fallbackBg');
+        const handOverlay = document.getElementById('handOverlay');
+        const overlayCtx = handOverlay.getContext('2d');
+        const bottomTip = document.getElementById('bottomTip');
+        const switchModeBtn = document.getElementById('switchModeBtn');
+        const toggleSkeletonBtn = document.getElementById('toggleSkeletonBtn');
+
+        const startScreen = document.getElementById('startScreen');
+        const playOverlay = document.getElementById('playOverlay');
+        const endScreen = document.getElementById('endScreen');
+        const hudStats = document.getElementById('hudStats');
+        const cameraStatusMsg = document.getElementById('cameraStatusMsg');
+
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const comboDisplay = document.getElementById('comboDisplay');
+        const questionCounter = document.getElementById('questionCounter');
+
+        const questionCard = document.getElementById('questionCard');
+        const itemIcon = document.getElementById('itemIcon');
+        const itemName = document.getElementById('itemName');
+        const itemHint = document.getElementById('itemHint');
+
+        const zoneHardware = document.getElementById('zoneHardware');
+        const zoneSoftware = document.getElementById('zoneSoftware');
+        const hwProgressBar = document.getElementById('hwProgressBar');
+        const swProgressBar = document.getElementById('swProgressBar');
+        const hwPrompt = document.getElementById('hwPrompt');
+        const swPrompt = document.getElementById('swPrompt');
+
+        const feedbackBanner = document.getElementById('feedbackBanner');
+        const feedbackEmoji = document.getElementById('feedbackEmoji');
+        const feedbackTitle = document.getElementById('feedbackTitle');
+        const feedbackDesc = document.getElementById('feedbackDesc');
+
+        const restartQuickBtn = document.getElementById('restartQuickBtn');
+
+        // -------------------------------------------------------------------------
+        // 4. WEB AUDIO API İLE EĞLENCELİ SES EFEKTLERİ
+        // -------------------------------------------------------------------------
+        let audioCtx = null;
+
+        function initAudio() {
+            try {
+                if (!audioCtx) {
+                    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                    if (AudioContextClass) {
+                        audioCtx = new AudioContextClass();
+                    }
+                }
+                if (audioCtx && audioCtx.state === 'suspended') {
+                    audioCtx.resume();
+                }
+            } catch (e) {
+                console.warn("Ses motoru başlatılamadı:", e);
+            }
+        }
+
+        function playTone(freq, duration, type = 'sine', startTimeOffset = 0, volume = 0.18) {
+            if (!state.soundEnabled || !audioCtx) return;
+            try {
+                const now = audioCtx.currentTime + startTimeOffset;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, now);
+                gain.gain.setValueAtTime(volume, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(now);
+                osc.stop(now + duration);
+            } catch (e) {
+                // Ses çalınamazsa oyunu durdurma
+            }
+        }
+
+        function playCorrectSound() {
+            playTone(523.25, 0.14, 'triangle', 0, 0.2);      // Do (C5)
+            playTone(659.25, 0.14, 'triangle', 0.1, 0.2);    // Mi (E5)
+            playTone(783.99, 0.28, 'triangle', 0.2, 0.22);   // Sol (G5)
+        }
+
+        function playWrongSound() {
+            playTone(280, 0.18, 'sawtooth', 0, 0.12);
+            playTone(210, 0.26, 'sawtooth', 0.14, 0.12);
+        }
+
+        function playVictorySound() {
+            const notes = [523.25, 659.25, 783.99, 1046.5];
+            notes.forEach((n, idx) => {
+                playTone(n, 0.25, 'triangle', idx * 0.12, 0.2);
+            });
+        }
+
+        // -------------------------------------------------------------------------
+        // 5. KONFETİ ANİMASYON MOTORU
+        // -------------------------------------------------------------------------
+        const confettiCanvas = document.getElementById('confettiCanvas');
+        const confettiCtx = confettiCanvas.getContext('2d');
+        let confettiParticles = [];
+        let confettiAnimId = null;
+
+        function resizeConfettiCanvas() {
+            confettiCanvas.width = window.innerWidth;
+            confettiCanvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeConfettiCanvas);
+        resizeConfettiCanvas();
+
+        function launchConfetti(count = 35) {
+            const colors = ['#38bdf8', '#c084fc', '#fbbf24', '#34d399', '#f472b6', '#ffffff'];
+            for (let i = 0; i < count; i++) {
+                confettiParticles.push({
+                    x: Math.random() * confettiCanvas.width,
+                    y: -15 - Math.random() * 80,
+                    vx: (Math.random() - 0.5) * 6,
+                    vy: 3 + Math.random() * 5,
+                    size: 6 + Math.random() * 6,
+                    color: colors[Math.floor(Math.random() * colors.length)],
+                    rotation: Math.random() * Math.PI * 2,
+                    vRot: (Math.random() - 0.5) * 0.25
+                });
+            }
+            if (!confettiAnimId) {
+                animateConfetti();
+            }
+        }
+
+        function animateConfetti() {
+            confettiCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+            confettiParticles = confettiParticles.filter(p => p.y < confettiCanvas.height + 20);
+
+            for (const p of confettiParticles) {
+                p.x += p.vx;
+                p.y += p.vy;
+                p.vy += 0.08; // Hafif yerçekimi
+                p.rotation += p.vRot;
+
+                confettiCtx.save();
+                confettiCtx.translate(p.x, p.y);
+                confettiCtx.rotate(p.rotation);
+                confettiCtx.fillStyle = p.color;
+                confettiCtx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.65);
+                confettiCtx.restore();
+            }
+
+            if (confettiParticles.length > 0) {
+                confettiAnimId = requestAnimationFrame(animateConfetti);
+            } else {
+                confettiAnimId = null;
+            }
+        }
+
+        // -------------------------------------------------------------------------
+        // 6. KAMERA BAŞLATMA VE MEDIAPIPE YAPAY ZEKA EL TAKİBİ MOTORU
+        // -------------------------------------------------------------------------
+
+        // El eklem bağlantıları (Görsel iskelet çizimi için)
+        const HAND_CONNECTIONS = [
+            [0,1],[1,2],[2,3],[3,4],         // Başparmak
+            [0,5],[5,6],[6,7],[7,8],         // İşaret parmağı
+            [5,9],[9,10],[10,11],[11,12],    // Orta parmak
+            [9,13],[13,14],[14,15],[15,16],  // Yüzük parmağı
+            [13,17],[17,18],[18,19],[19,20], // Serçe parmağı
+            [0,17]
+        ];
+
+        function updateModeTexts() {
+            if (!state.cameraActive) {
+                hwPrompt.textContent = "👆 Tıkla veya ⬅️ Tuşu";
+                swPrompt.textContent = "👆 Tıkla veya ➡️ Tuşu";
+                bottomTip.textContent = "İpucu: Kutulara tıkla veya ⬅️ / ➡️ ok tuşlarını kullan!";
+                return;
+            }
+
+            if (state.interactionMode === 'pointer') {
+                hwPrompt.textContent = "👆 Parmağını Buraya Tut!";
+                swPrompt.textContent = "👆 Parmağını Buraya Tut!";
+                bottomTip.textContent = "Mod: Parmağınla Dokun — İşaret parmağındaki yıldızı kutuya götür ve 1 saniye tut!";
+                switchModeBtn.textContent = "👆 Mod: Parmağınla Dokun";
+            } else {
+                hwPrompt.textContent = "☝️ 1 Parmak Göster!";
+                swPrompt.textContent = "✌️ 2 Parmak Göster!";
+                bottomTip.textContent = "Mod: Parmak Göster — Donanım için ☝️ 1 Parmak, Yazılım için ✌️ 2 Parmak kaldır!";
+                switchModeBtn.textContent = "✌️ Mod: 1 veya 2 Parmak";
+            }
+        }
+
+        async function initHandsModel() {
+            if (state.handsModel) return state.handsModel;
+            if (typeof Hands === 'undefined') {
+                throw new Error("Yapay zeka el takibi kütüphanesi yüklenemedi (İnternet bağlantısını kontrol edin).");
+            }
+
+            const hands = new Hands({
+                locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+            });
+
+            hands.setOptions({
+                maxNumHands: 1,
+                modelComplexity: 1,
+                minDetectionConfidence: 0.65,
+                minTrackingConfidence: 0.6
+            });
+
+            hands.onResults(onHandResults);
+            state.handsModel = hands;
+            return hands;
+        }
+
+        async function startCamera() {
+            cameraStatusMsg.textContent = "📷 Kamera ve yapay zeka el takibi hazırlanıyor (ilk açılış birkaç saniye sürebilir)...";
+            try {
+                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                    throw new Error("Tarayıcı kamera erişimini desteklemiyor.");
+                }
+
+                await initHandsModel();
+
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+                    audio: false
+                });
+                video.srcObject = stream;
+                await video.play();
+
+                video.classList.remove('hidden');
+                fallbackBg.classList.add('hidden');
+                state.cameraActive = true;
+                cameraStatusMsg.textContent = "";
+
+                // Overlay canvas boyutunu video ile eşleştir
+                handOverlay.width = video.videoWidth || 640;
+                handOverlay.height = video.videoHeight || 480;
+
+                updateModeTexts();
+                startGame();
+                startHandTrackingLoop();
+            } catch (err) {
+                console.warn("Kamera / Yapay Zeka hatası:", err);
+                cameraStatusMsg.textContent = "⚠️ Kamera veya el takibi başlatılamadı. 'Kamerasız Oyna' ile hemen oynayabilirsin!";
+                state.cameraActive = false;
+            }
+        }
+
+        function stopCamera() {
+            if (video.srcObject) {
+                video.srcObject.getTracks().forEach(t => t.stop());
+                video.srcObject = null;
+            }
+            video.classList.add('hidden');
+            fallbackBg.classList.remove('hidden');
+            overlayCtx.clearRect(0, 0, handOverlay.width, handOverlay.height);
+            state.cameraActive = false;
+            state.isProcessingFrame = false;
+            if (state.animFrameId) {
+                cancelAnimationFrame(state.animFrameId);
+                state.animFrameId = null;
+            }
+        }
+
+        function startHandTrackingLoop() {
+            if (state.animFrameId) cancelAnimationFrame(state.animFrameId);
+
+            async function tick() {
+                if (!state.cameraActive) return;
+
+                if (video.readyState === video.HAVE_ENOUGH_DATA && state.handsModel && !state.isProcessingFrame) {
+                    state.isProcessingFrame = true;
+                    try {
+                        await state.handsModel.send({ image: video });
+                    } catch (e) {
+                        // Tekil kare hatası olursa akışı bozma
+                    }
+                    state.isProcessingFrame = false;
+                }
+
+                state.animFrameId = requestAnimationFrame(tick);
+            }
+
+            state.animFrameId = requestAnimationFrame(tick);
+        }
+
+        /**
+         * MediaPipe Hands her el tespit ettiğinde bu fonksiyon çağrılır.
+         * Ayna görüntüsüne uyum sağlamak için x koordinatı (1 - x) olarak çevrilir.
+         */
+        function onHandResults(results) {
+            const w = handOverlay.width;
+            const h = handOverlay.height;
+            overlayCtx.clearRect(0, 0, w, h);
+
+            let detectedChoice = null; // 'hardware' | 'software' | null
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const lm = results.multiHandLandmarks[0];
+
+                // 1. İsteğe bağlı: Parlak neon el iskeletini çiz
+                if (state.showSkeleton) {
+                    overlayCtx.lineWidth = 3;
+                    overlayCtx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+                    for (const [startIdx, endIdx] of HAND_CONNECTIONS) {
+                        const p1 = lm[startIdx];
+                        const p2 = lm[endIdx];
+                        overlayCtx.beginPath();
+                        overlayCtx.moveTo((1 - p1.x) * w, p1.y * h);
+                        overlayCtx.lineTo((1 - p2.x) * w, p2.y * h);
+                        overlayCtx.stroke();
+                    }
+
+                    // Eklem noktaları
+                    for (let i = 0; i < lm.length; i++) {
+                        const px = (1 - lm[i].x) * w;
+                        const py = lm[i].y * h;
+                        overlayCtx.beginPath();
+                        overlayCtx.arc(px, py, i === 8 ? 6 : 3.5, 0, Math.PI * 2);
+                        overlayCtx.fillStyle = i === 8 ? '#fbbf24' : '#38bdf8';
+                        overlayCtx.fill();
+                    }
+                }
+
+                // 2. Etkileşim Moduna Göre Algılama
+                if (state.interactionMode === 'pointer') {
+                    // İşaret parmağı ucu (Landmark 8)
+                    const tipX = 1 - lm[8].x; // 0 (sol) -> 1 (sağ)
+                    const tipY = lm[8].y;     // 0 (üst) -> 1 (alt)
+                    const cx = tipX * w;
+                    const cy = tipY * h;
+
+                    // Hangi kutunun içinde?
+                    if (tipX < 0.36 && tipY > 0.16 && tipY < 0.92) {
+                        detectedChoice = 'hardware';
+                    } else if (tipX > 0.64 && tipY > 0.16 && tipY < 0.92) {
+                        detectedChoice = 'software';
+                    }
+
+                    // Sihirli Yıldız İmleci ve etrafında dolan halka çiz
+                    const activeColor = detectedChoice === 'hardware'
+                        ? '#38bdf8'
+                        : detectedChoice === 'software'
+                            ? '#c084fc'
+                            : '#fbbf24';
+
+                    // Dış parıltı
+                    overlayCtx.beginPath();
+                    overlayCtx.arc(cx, cy, 22, 0, Math.PI * 2);
+                    overlayCtx.fillStyle = detectedChoice ? `${activeColor}44` : 'rgba(251, 191, 36, 0.28)';
+                    overlayCtx.fill();
+
+                    // Dolum halkası
+                    const charge = detectedChoice === 'hardware' ? state.hwCharge : (detectedChoice === 'software' ? state.swCharge : 0);
+                    if (charge > 0) {
+                        overlayCtx.beginPath();
+                        overlayCtx.arc(cx, cy, 26, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * (charge / 100)));
+                        overlayCtx.strokeStyle = activeColor;
+                        overlayCtx.lineWidth = 6;
+                        overlayCtx.stroke();
+                    }
+
+                    // Merkez nokta
+                    overlayCtx.beginPath();
+                    overlayCtx.arc(cx, cy, 9, 0, Math.PI * 2);
+                    overlayCtx.fillStyle = '#ffffff';
+                    overlayCtx.fill();
+                    overlayCtx.lineWidth = 3;
+                    overlayCtx.strokeStyle = activeColor;
+                    overlayCtx.stroke();
+
+                } else if (state.interactionMode === 'fingers') {
+                    // Parmak Sayma (1 Parmak = Donanım, 2 Parmak = Yazılım)
+                    const indexUp = lm[8].y < lm[6].y - 0.02;
+                    const middleUp = lm[12].y < lm[10].y - 0.02;
+                    const ringDown = lm[16].y > lm[14].y;
+                    const pinkyDown = lm[20].y > lm[18].y;
+
+                    let fingerLabel = "";
+                    if (indexUp && !middleUp && ringDown && pinkyDown) {
+                        detectedChoice = 'hardware';
+                        fingerLabel = "☝️ 1 PARMAK (DONANIM)";
+                    } else if (indexUp && middleUp && ringDown && pinkyDown) {
+                        detectedChoice = 'software';
+                        fingerLabel = "✌️ 2 PARMAK (YAZILIM)";
+                    }
+
+                    if (fingerLabel) {
+                        const bx = (1 - lm[9].x) * w;
+                        const by = Math.max(40, lm[12].y * h - 35);
+                        overlayCtx.font = "bold 20px Fredoka, sans-serif";
+                        overlayCtx.textAlign = "center";
+                        overlayCtx.fillStyle = "rgba(15, 23, 42, 0.85)";
+                        overlayCtx.fillRect(bx - 125, by - 24, 250, 34);
+                        overlayCtx.fillStyle = detectedChoice === 'hardware' ? '#38bdf8' : '#c084fc';
+                        overlayCtx.fillText(fingerLabel, bx, by);
+                    }
+                }
+            }
+
+            // 3. Oyun Aktifse İlerleme Çubuklarını Güncelle
+            if (state.isPlaying && !state.isLocked) {
+                if (detectedChoice === 'hardware') {
+                    state.hwCharge = Math.min(100, state.hwCharge + 4.5);
+                    state.swCharge = Math.max(0, state.swCharge - 6);
+                    zoneHardware.classList.add('zone-active-hw');
+                    zoneSoftware.classList.remove('zone-active-sw');
+                } else if (detectedChoice === 'software') {
+                    state.swCharge = Math.min(100, state.swCharge + 4.5);
+                    state.hwCharge = Math.max(0, state.hwCharge - 6);
+                    zoneSoftware.classList.add('zone-active-sw');
+                    zoneHardware.classList.remove('zone-active-hw');
+                } else {
+                    state.hwCharge = Math.max(0, state.hwCharge - 5);
+                    state.swCharge = Math.max(0, state.swCharge - 5);
+                    zoneHardware.classList.remove('zone-active-hw');
+                    zoneSoftware.classList.remove('zone-active-sw');
+                }
+
+                hwProgressBar.style.width = `${state.hwCharge}%`;
+                swProgressBar.style.width = `${state.swCharge}%`;
+
+                if (state.hwCharge >= 100) {
+                    submitAnswer('hardware');
+                } else if (state.swCharge >= 100) {
+                    submitAnswer('software');
+                }
+            }
+        }
+
+        // -------------------------------------------------------------------------
+        // 7. OYUN AKIŞI VE SORU YÖNETİMİ
+        // -------------------------------------------------------------------------
+        function shuffleArray(arr) {
+            const copy = [...arr];
+            for (let i = copy.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [copy[i], copy[j]] = [copy[j], copy[i]];
+            }
+            return copy;
+        }
+
+        function startGame() {
+            initAudio();
+            state.isPlaying = true;
+            state.isLocked = false;
+            state.currentIndex = 0;
+            state.score = 0;
+            state.correctCount = 0;
+            state.combo = 0;
+            state.maxCombo = 0;
+            state.mistakes = [];
+            state.hwCharge = 0;
+            state.swCharge = 0;
+
+            // Dengeli bir deste oluştur (yarı donanım, yarı yazılım)
+            const hwList = shuffleArray(ITEMS_BANK.filter(i => i.type === 'hardware'));
+            const swList = shuffleArray(ITEMS_BANK.filter(i => i.type === 'software'));
+            const half = Math.floor(state.totalQuestions / 2);
+            const selected = [...hwList.slice(0, half), ...swList.slice(0, state.totalQuestions - half)];
+            state.deck = shuffleArray(selected);
+
+            startScreen.classList.add('hidden');
+            endScreen.classList.add('hidden');
+            playOverlay.classList.remove('hidden');
+            hudStats.classList.remove('hidden');
+            hudStats.classList.add('flex');
+            restartQuickBtn.classList.remove('hidden');
+
+            updateModeTexts();
+            updateHUD();
+            showCurrentQuestion();
+        }
+
+        function updateHUD() {
+            scoreDisplay.textContent = state.score;
+            comboDisplay.textContent = state.combo;
+            questionCounter.textContent = `${Math.min(state.currentIndex + 1, state.totalQuestions)} / ${state.totalQuestions}`;
+        }
+
+        function showCurrentQuestion() {
+            const item = state.deck[state.currentIndex];
+            if (!item) return;
+
+            state.hwCharge = 0;
+            state.swCharge = 0;
+            hwProgressBar.style.width = '0%';
+            swProgressBar.style.width = '0%';
+            zoneHardware.classList.remove('zone-active-hw');
+            zoneSoftware.classList.remove('zone-active-sw');
+            feedbackBanner.classList.add('hidden');
+
+            // Kart animasyonunu yeniden tetikle
+            questionCard.classList.remove('animate-pop');
+            void questionCard.offsetWidth;
+            questionCard.classList.add('animate-pop');
+
+            itemIcon.textContent = item.icon;
+            itemName.textContent = item.name;
+            itemHint.textContent = item.hint;
+            updateHUD();
+        }
+
+        function submitAnswer(chosenType) {
+            if (!state.isPlaying || state.isLocked) return;
+            state.isLocked = true;
+
+            const item = state.deck[state.currentIndex];
+            const isCorrect = item.type === chosenType;
+
+            // Seçilen kutuyu tam doldur
+            if (chosenType === 'hardware') {
+                hwProgressBar.style.width = '100%';
+            } else {
+                swProgressBar.style.width = '100%';
+            }
+
+            feedbackBanner.classList.remove('hidden', 'border-emerald-400', 'border-rose-400', 'animate-shake', 'animate-pop');
+            void feedbackBanner.offsetWidth;
+
+            if (isCorrect) {
+                state.correctCount++;
+                state.combo++;
+                if (state.combo > state.maxCombo) state.maxCombo = state.combo;
+                const bonus = state.combo >= 3 ? 5 : 0;
+                state.score += 10 + bonus;
+
+                feedbackBanner.classList.add('border-emerald-400', 'animate-pop');
+                feedbackEmoji.textContent = state.combo >= 3 ? '🔥🎉' : '🎉';
+                feedbackTitle.textContent = state.combo >= 3 ? `SÜPER SERİ! (+${10 + bonus})` : 'DOĞRU BİLDİN! (+10)';
+                feedbackTitle.className = 'font-display font-bold text-lg sm:text-2xl mb-1 text-emerald-300';
+                feedbackDesc.textContent = item.explain;
+
+                playCorrectSound();
+                launchConfetti(28);
+            } else {
+                state.combo = 0;
+                state.mistakes.push(item);
+
+                feedbackBanner.classList.add('border-rose-400', 'animate-shake');
+                feedbackEmoji.textContent = '🤔';
+                feedbackTitle.textContent = 'YAKLAŞTIN!';
+                feedbackTitle.className = 'font-display font-bold text-lg sm:text-2xl mb-1 text-rose-300';
+                feedbackDesc.textContent = item.explain;
+
+                playWrongSound();
+            }
+
+            updateHUD();
+
+            // Çocukların açıklamayı okuyabilmesi için kısa bir bekleme sonrası sonraki soru
+            setTimeout(() => {
+                if (!state.isPlaying) return;
+                state.currentIndex++;
+                if (state.currentIndex >= state.totalQuestions) {
+                    finishGame();
+                } else {
+                    state.isLocked = false;
+                    showCurrentQuestion();
+                }
+            }, 2200);
+        }
+
+        function finishGame() {
+            state.isPlaying = false;
+            state.isLocked = true;
+            playOverlay.classList.add('hidden');
+            endScreen.classList.remove('hidden');
+            restartQuickBtn.classList.add('hidden');
+
+            const ratio = state.correctCount / state.totalQuestions;
+            const endStars = document.getElementById('endStars');
+            const endTitle = document.getElementById('endTitle');
+            const endSubtitle = document.getElementById('endSubtitle');
+
+            if (ratio >= 0.85) {
+                endStars.textContent = '⭐⭐⭐';
+                endTitle.textContent = 'Harikasın Bilgisayar Dahisi!';
+                endSubtitle.textContent = 'Donanım ve yazılımı mükemmel ayırt ediyorsun!';
+                launchConfetti(90);
+                playVictorySound();
+            } else if (ratio >= 0.55) {
+                endStars.textContent = '⭐⭐';
+                endTitle.textContent = 'Çok İyi Gidiyorsun!';
+                endSubtitle.textContent = 'Biraz daha pratikle tam puan alabilirsin!';
+                launchConfetti(45);
+                playVictorySound();
+            } else {
+                endStars.textContent = '⭐';
+                endTitle.textContent = 'Güzel Bir Başlangıç!';
+                endSubtitle.textContent = 'Konu özetine göz atıp tekrar deneyelim mi?';
+            }
+
+            document.getElementById('finalScore').textContent = state.score;
+            document.getElementById('finalCorrect').textContent = `${state.correctCount}/${state.totalQuestions}`;
+            document.getElementById('finalCombo').textContent = state.maxCombo;
+
+            const mistakesContainer = document.getElementById('mistakesContainer');
+            const mistakesList = document.getElementById('mistakesList');
+            mistakesList.innerHTML = '';
+
+            if (state.mistakes.length > 0) {
+                mistakesContainer.classList.remove('hidden');
+                state.mistakes.forEach(m => {
+                    const li = document.createElement('li');
+                    const badge = m.type === 'hardware'
+                        ? '<span class="text-sky-300 font-bold">DONANIM</span>'
+                        : '<span class="text-purple-300 font-bold">YAZILIM</span>';
+                    li.innerHTML = `${m.icon} <strong>${m.name}</strong> → ${badge}`;
+                    mistakesList.appendChild(li);
+                });
+            } else {
+                mistakesContainer.classList.add('hidden');
+            }
+        }
+
+        // -------------------------------------------------------------------------
+        // 8. OLAY DİNLEYİCİLERİ (BUTONLAR, DOKUNMATİK, KLAVYE)
+        // -------------------------------------------------------------------------
+
+        // Kamera etkileşim modu seçimi (Başlangıç ekranı)
+        document.querySelectorAll('.mode-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.mode-btn').forEach(b => {
+                    b.className = 'mode-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-slate-800 border border-slate-600 text-slate-200 hover:bg-slate-700';
+                });
+                btn.className = 'mode-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-emerald-600 border-2 border-emerald-300 text-white shadow-lg';
+                state.interactionMode = btn.dataset.mode;
+                updateModeTexts();
+            });
+        });
+
+        // Oyun içi hızlı mod değiştirici
+        switchModeBtn.addEventListener('click', () => {
+            state.interactionMode = state.interactionMode === 'pointer' ? 'fingers' : 'pointer';
+            state.hwCharge = 0;
+            state.swCharge = 0;
+            hwProgressBar.style.width = '0%';
+            swProgressBar.style.width = '0%';
+            updateModeTexts();
+        });
+
+        // Soru sayısı seçimi
+        document.querySelectorAll('.count-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.count-btn').forEach(b => {
+                    b.className = 'count-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-slate-800 border border-slate-600 text-slate-200 hover:bg-slate-700';
+                });
+                btn.className = 'count-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-indigo-600 border-2 border-indigo-300 text-white shadow-lg';
+                state.totalQuestions = parseInt(btn.dataset.count, 10);
+            });
+        });
+
+        // Başlat butonları
+        document.getElementById('startCameraBtn').addEventListener('click', startCamera);
+        document.getElementById('startNoCamBtn').addEventListener('click', () => {
+            stopCamera();
+            startGame();
+        });
+
+        // Tekrar oyna ve ana menü
+        document.getElementById('playAgainBtn').addEventListener('click', () => {
+            startGame();
+        });
+        document.getElementById('backToMenuBtn').addEventListener('click', () => {
+            state.isPlaying = false;
+            endScreen.classList.add('hidden');
+            playOverlay.classList.add('hidden');
+            hudStats.classList.add('hidden');
+            startScreen.classList.remove('hidden');
+            stopCamera();
+        });
+        restartQuickBtn.addEventListener('click', () => {
+            finishGame();
+        });
+
+        // Fare / Dokunmatik ile kutulara doğrudan basma desteği
+        zoneHardware.addEventListener('click', () => submitAnswer('hardware'));
+        zoneSoftware.addEventListener('click', () => submitAnswer('software'));
+
+        // Klavye ok tuşları desteği (Sol = Donanım, Sağ = Yazılım)
+        window.addEventListener('keydown', (e) => {
+            if (!state.isPlaying || state.isLocked) return;
+            if (e.key === 'ArrowLeft') submitAnswer('hardware');
+            if (e.key === 'ArrowRight') submitAnswer('software');
+        });
+
+        // El iskeleti çizgilerini aç/kapat
+        toggleSkeletonBtn.addEventListener('click', () => {
+            state.showSkeleton = !state.showSkeleton;
+            toggleSkeletonBtn.textContent = state.showSkeleton
+                ? '✋ El Çizgilerini Göster: AÇIK'
+                : '✋ El Çizgilerini Göster: KAPALI';
+        });
+
+        // Ses aç/kapat
+        const soundToggleBtn = document.getElementById('soundToggleBtn');
+        soundToggleBtn.addEventListener('click', () => {
+            state.soundEnabled = !state.soundEnabled;
+            soundToggleBtn.textContent = state.soundEnabled ? '🔊' : '🔇';
+        });
+
+        // Konu Özeti Modalı
+        const guideModal = document.getElementById('guideModal');
+        document.getElementById('openGuideBtn').addEventListener('click', () => guideModal.classList.remove('hidden'));
+        document.getElementById('closeGuideBtn').addEventListener('click', () => guideModal.classList.add('hidden'));
+        document.getElementById('closeGuideBtn2').addEventListener('click', () => guideModal.classList.add('hidden'));
+        guideModal.addEventListener('click', (e) => {
+            if (e.target === guideModal) guideModal.classList.add('hidden');
+        });
+    </script>
+</body>
+</html>
